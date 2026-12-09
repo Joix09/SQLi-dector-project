@@ -1,0 +1,43 @@
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: shop-app
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/shop_vuln}
+    username: ${DB_USER:shop_app}
+    password: ${DB_PASSWORD:change-me}
+    hikari:
+      maximum-pool-size: 10
+
+lab:
+  # name of the build, written to every log line ("vulnerable" or "secure")
+  build: ${spring.profiles.active:unknown}
+  # show database error messages to the client (only the vulnerable build)
+  verbose-errors: false
+  # CSV request log (timestamps + latency per request)
+  request-log: ${LAB_REQUEST_LOG:./logs/requests.csv}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: vulnerable
+lab:
+  verbose-errors: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: secure
+lab:
+  verbose-errors: false
