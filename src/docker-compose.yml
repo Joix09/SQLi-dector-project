@@ -158,8 +158,8 @@ services:
     working_dir: /lab
     volumes:
       - ./tools:/lab/tools:ro
-      - ./results:/lab/results
-      - ./logs/app:/lab/logs/app:ro     # lets detector_check.py read the request logs
+      - ./results:/lab/results           # traffic generators + collector write here
+      - ./logs:/lab/logs:ro              # collector reads app, waf and db logs (read-only)
     environment:
       TZ: UTC
     networks: [labnet]
