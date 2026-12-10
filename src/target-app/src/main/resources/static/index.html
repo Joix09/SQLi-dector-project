@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lab Shop - SQL injection lab target</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  .warn { background: #fff3cd; border: 1px solid #e0c36b; padding: .6rem .8rem; border-radius: 6px; }
+  form { border: 1px solid #ddd; border-radius: 6px; padding: .8rem; margin: 1rem 0; }
+  label { display: inline-block; min-width: 90px; }
+  input { margin: .2rem 0; }
+  code { background: #f4f4f4; padding: 0 .25rem; }
+</style>
+</head>
+<body>
+<h1>Lab Shop</h1>
+<p class="warn">Target application for a university SQL injection lab. The <b>vulnerable</b> build is insecure on
+purpose and must only run inside the isolated Docker network. Check <code>/health</code> to see which build this is.</p>
+
+<form method="post" action="/login">
+  <h3>Login <small>(POST /login)</small></h3>
+  <label>Username</label> <input name="username"><br>
+  <label>Password</label> <input name="password" type="password"><br>
+  <button>Log in</button>
+</form>
+
+<form method="get" action="/products">
+  <h3>Product by ID <small>(GET /products?id=)</small></h3>
+  <label>ID</label> <input name="id" value="1"> <button>Show</button>
+</form>
+
+<form method="get" action="/search">
+  <h3>Search <small>(GET /search?q=)</small></h3>
+  <label>Name</label> <input name="q" value="lamp"> <button>Search</button>
+</form>
+
+<form method="get" action="/products">
+  <h3>All products <small>(GET /products?sort=)</small></h3>
+  <label>Sort</label> <input name="sort" value="price"> <button>List</button>
+</form>
+
+<form method="post" action="/reviews">
+  <h3>Write a review <small>(POST /reviews)</small></h3>
+  <label>Product ID</label> <input name="productId" value="1"><br>
+  <label>Author</label> <input name="author" value="Seán O'Brien"><br>
+  <label>Text</label> <input name="text" value="Great product"><br>
+  <button>Submit</button>
+</form>
+
+<p>Reviews: <code>GET /reviews?productId=1</code> &nbsp; Author statistics: <code>GET /reviews/{id}/author-stats</code></p>
+</body>
+</html>

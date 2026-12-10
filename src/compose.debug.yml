@@ -1,0 +1,25 @@
+# OPTIONAL override for manual testing in your browser:
+#   docker compose -f docker-compose.yml -f compose.debug.yml up -d
+# Ports are bound to 127.0.0.1 only (never reachable from other machines).
+# Note: the extra "hostnet" network gives these containers outbound access, so do NOT use
+# this override during measured experiment runs.
+
+networks:
+  hostnet: {}
+
+services:
+  app-vulnerable:
+    ports: ["127.0.0.1:8081:8080"]
+    networks: [labnet, hostnet]
+  app-secure:
+    ports: ["127.0.0.1:8082:8080"]
+    networks: [labnet, hostnet]
+  waf:
+    ports: ["127.0.0.1:8083:8080"]
+    networks: [labnet, hostnet]
+  app-vulnerable-detector:
+    ports: ["127.0.0.1:8084:8080"]
+    networks: [labnet, hostnet]
+  app-secure-detector:
+    ports: ["127.0.0.1:8085:8080"]
+    networks: [labnet, hostnet]

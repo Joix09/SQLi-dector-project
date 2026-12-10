@@ -23,8 +23,13 @@ lab:
   build: ${spring.profiles.active:unknown}
   # show database error messages to the client (only the vulnerable build)
   verbose-errors: false
-  # CSV request log (timestamps + latency per request)
+  # CSV request log (timestamps + latency + detector decision per request)
   request-log: ${LAB_REQUEST_LOG:./logs/requests.csv}
+  # signature-based detector (Phase 4)
+  detector:
+    enabled: ${LAB_DETECTOR_ENABLED:false}
+    mode: ${LAB_DETECTOR_MODE:log}        # log | block
+    rules: ${LAB_DETECTOR_RULES:v1}       # loads detector/rules-<version>.tsv
 
 ---
 spring:

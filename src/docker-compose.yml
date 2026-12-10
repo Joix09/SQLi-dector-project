@@ -1,0 +1,171 @@
+# SQL injection lab - Phase 3
+# Everything runs on one internal Docker network ("labnet") with NO internet access and
+# NO published ports. Tools are run from inside the "tools" container.
+# For manual browsing from your laptop, add compose.debug.yml (binds to 127.0.0.1 only).
+
+name: sqli-lab
+
+networks:
+  labnet:
+    internal: true          # no route to the internet, not reachable from outside
+
+services:
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set in .env}
+      TZ: UTC
+    command:
+      - postgres
+      - -c
+      - log_statement=all                 # log every executed SQL statement (to verify attack success)
+      - -c
+      - logging_collector=on
+      - -c
+      - log_destination=csvlog
+      - -c
+      - log_directory=/var/log/postgresql
+      - -c
+      - log_filename=postgresql.log      # written as postgresql.csv
+      - -c
+      - log_timezone=UTC
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/sql:/lab-db:ro
+      - ./logs/db:/var/log/postgresql
+    tmpfs:
+      - /var/lib/postgresql/data         # fresh database on every "up" -> reproducible runs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shop_secure"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [labnet]
+
+  app-vulnerable:
+    build: ./target-app
+    image: sqli-lab/shop-app:1.0.0
+    environment:
+      SPRING_PROFILES_ACTIVE: vulnerable
+      DB_URL: jdbc:postgresql://db:5432/shop_vuln
+      DB_USER: shop_app
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      LAB_REQUEST_LOG: /logs/requests-vulnerable.csv
+      LAB_DETECTOR_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Xmx256m
+      TZ: UTC
+    volumes:
+      - ./logs/app:/logs
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [labnet]
+
+  app-secure:
+    image: sqli-lab/shop-app:1.0.0       # same image as app-vulnerable, different profile
+    environment:
+      SPRING_PROFILES_ACTIVE: secure
+      DB_URL: jdbc:postgresql://db:5432/shop_secure
+      DB_USER: shop_app
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      LAB_REQUEST_LOG: /logs/requests-secure.csv
+      LAB_DETECTOR_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Xmx256m
+      TZ: UTC
+    volumes:
+      - ./logs/app:/logs
+    depends_on:
+      db:
+        condition: service_healthy
+      app-vulnerable:
+        condition: service_started       # makes sure the shared image is built first
+    networks: [labnet]
+
+  # C1: vulnerable build + signature-based detector (Phase 4)
+  app-vulnerable-detector:
+    image: sqli-lab/shop-app:1.0.0
+    environment:
+      SPRING_PROFILES_ACTIVE: vulnerable
+      DB_URL: jdbc:postgresql://db:5432/shop_vuln
+      DB_USER: shop_app
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      LAB_REQUEST_LOG: /logs/requests-vulnerable-detector.csv
+      LAB_DETECTOR_ENABLED: "true"
+      LAB_DETECTOR_MODE: ${DETECTOR_MODE:-log}      # log | block
+      LAB_DETECTOR_RULES: ${DETECTOR_RULES:-v1}     # rule set version
+      JAVA_TOOL_OPTIONS: -Xmx256m
+      TZ: UTC
+    volumes:
+      - ./logs/app:/logs
+    depends_on:
+      db:
+        condition: service_healthy
+      app-vulnerable:
+        condition: service_started
+    networks: [labnet]
+
+  # C4: secure build + signature-based detector (defence in depth)
+  app-secure-detector:
+    image: sqli-lab/shop-app:1.0.0
+    environment:
+      SPRING_PROFILES_ACTIVE: secure
+      DB_URL: jdbc:postgresql://db:5432/shop_secure
+      DB_USER: shop_app
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      LAB_REQUEST_LOG: /logs/requests-secure-detector.csv
+      LAB_DETECTOR_ENABLED: "true"
+      LAB_DETECTOR_MODE: ${DETECTOR_MODE:-log}
+      LAB_DETECTOR_RULES: ${DETECTOR_RULES:-v1}
+      JAVA_TOOL_OPTIONS: -Xmx256m
+      TZ: UTC
+    volumes:
+      - ./logs/app:/logs
+    depends_on:
+      db:
+        condition: service_healthy
+      app-vulnerable:
+        condition: service_started
+    networks: [labnet]
+
+  # Industry baseline: ModSecurity v3 + OWASP Core Rule Set, as a reverse proxy in front of the vulnerable build.
+  waf:
+    image: ${CRS_IMAGE:-owasp/modsecurity-crs:nginx-alpine}
+    environment:
+      BACKEND: http://app-vulnerable:8080
+      PORT: "8080"
+      PARANOIA: ${CRS_PARANOIA:-1}
+      BLOCKING_PARANOIA: ${CRS_PARANOIA:-1}
+      ANOMALY_INBOUND: ${CRS_ANOMALY_INBOUND:-5}
+      MODSEC_RULE_ENGINE: ${MODSEC_RULE_ENGINE:-DetectionOnly}   # DetectionOnly = log, On = block
+      MODSEC_AUDIT_ENGINE: RelevantOnly
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG_TYPE: Serial
+      MODSEC_AUDIT_LOG: /var/log/modsec/audit.log
+      TZ: UTC
+    volumes:
+      - ./logs/waf:/var/log/modsec
+    depends_on:
+      - app-vulnerable
+    networks: [labnet]
+
+  # Attack and traffic tools (sqlmap + Python scripts). Use: docker compose exec tools <command>
+  tools:
+    build: ./tools
+    image: sqli-lab/tools:1.0.0
+    working_dir: /lab
+    volumes:
+      - ./tools:/lab/tools:ro
+      - ./results:/lab/results
+      - ./logs/app:/lab/logs/app:ro     # lets detector_check.py read the request logs
+    environment:
+      TZ: UTC
+    networks: [labnet]
+
+  # Optional second, well-known target: docker compose --profile dvwa up -d
+  dvwa:
+    image: vulnerables/web-dvwa
+    profiles: ["dvwa"]
+    networks: [labnet]

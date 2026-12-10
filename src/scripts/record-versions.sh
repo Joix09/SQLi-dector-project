@@ -23,7 +23,7 @@ BOOT=$(grep -A2 '<artifactId>spring-boot-starter-parent</artifactId>' target-app
   echo "|---|---|"
   echo "| Docker Engine | $(docker version --format '{{.Server.Version}}' 2>/dev/null) |"
   echo "| Docker Compose | $(docker compose version --short 2>/dev/null) |"
-  echo "| Java (app container) | $(dc app-vulnerable java -version 2>&1 | head -1) |"
+  echo "| Java (app container) | $(dc app-vulnerable sh -c 'java -version 2>&1' | grep -m1 -i 'version') |"
   echo "| Spring Boot | $BOOT |"
   echo "| PostgreSQL | $(dc db postgres --version) |"
   echo "| PostgreSQL image | $(digest "$POSTGRES_IMG") |"

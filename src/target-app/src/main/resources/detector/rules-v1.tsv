@@ -1,0 +1,13 @@
+# Signature rule set v1 - SQL injection detector (semester project, paper Table 5)
+# Columns (TAB-separated): id  attack_class  regex  description  reference
+# Regexes are Java regex, matched case-insensitively against the NORMALIZED input
+# (decoded, lower-case, comments replaced by a space, whitespace collapsed).
+# Do not edit after it has been used for measurements: create rules-v2.tsv instead.
+R1	tautology	'\s*(or|and)\s+['"]?\w+['"]?\s*=\s*['"]?\w+	Closes a string literal and adds an always-true comparison (e.g. ' or '1'='1) to make the WHERE clause match every row; classic authentication bypass.	Halfond et al. 2006 [14] (tautologies); OWASP CRS REQUEST-942 (SQLi tautology detection)
+R2	comment injection	['"]\s*(--|#|/\*)	Closes a string literal and starts a comment so the rest of the original query (e.g. the password check) is ignored, as in admin' --.	Clarke 2012 [9]; Halfond et al. 2006 [14]; OWASP CRS REQUEST-942 (comment sequences)
+R3	union query	\bunion\b(\s+all)?\s+select\b	Appends a second SELECT with UNION so the attacker's query result is returned with the normal result (data extraction).	Halfond et al. 2006 [14] (union query); sqlmap technique U [10]; OWASP CRS REQUEST-942
+R4	piggy-backed / stacked queries	;\s*(select|insert|update|delete|drop|create|alter|copy)\b	A semicolon followed by a new SQL statement: a second query is piggy-backed on the original one.	Halfond et al. 2006 [14] (piggy-backed queries); sqlmap technique S [10]
+R5	inference (time-based)	\b(pg_sleep|sleep|benchmark)\s*\(|waitfor\s+delay	Calls a delay function so the attacker can infer true/false from the response time (time-based blind).	Halfond et al. 2006 [14] (inference/timing); sqlmap technique T [10]
+R6	illegal / logically incorrect queries (error-based)	\b(cast|convert)\s*\(.*\bas\b|\b(extractvalue|updatexml)\s*\(	Forces a type-conversion or XML error whose message leaks data (e.g. cast(version() as int)).	Halfond et al. 2006 [14] (illegal/logically incorrect queries); sqlmap technique E [10]
+R7	inference (boolean-based)	\b(and|or)\s+\(?\s*\d+\s*[=<>]\s*\d+	Numeric true/false probe (e.g. and 1=1 vs and 1=2) used to infer data from differences in the page (boolean-based blind).	Halfond et al. 2006 [14] (inference); sqlmap technique B [10]
+R8	schema enumeration	\b(information_schema|pg_catalog|pg_tables)\b	References to system catalogues, used to discover table and column names before extracting data.	Halfond et al. 2006 [14] (attacker intent: determining the database schema); OWASP CRS REQUEST-942

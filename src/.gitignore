@@ -1,0 +1,8 @@
+.env
+logs/
+results/
+target-app/target/
+*.class
+.idea/
+.vscode/
+__pycache__/
