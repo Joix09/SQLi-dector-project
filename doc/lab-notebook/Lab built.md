@@ -1,4 +1,4 @@
-# 2026-12-09 – Phase 3: lab built
+# Phase 3: lab built
 
 ## Goal
 Isolated, reproducible lab with a vulnerable and a secure build of the same target app.
@@ -36,5 +36,3 @@ Isolated, reproducible lab with a vulnerable and a secure build of the same targ
 - After the fixes, `reset-db.sh` runs and `smoke-test.sh` gives "RESULT: all checks passed". All three targets
   now store "Seán O'Brien" correctly.
 
-## Next steps
-- Phase 4: detector servlet filter + rule set v1 + unit tests.

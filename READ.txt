@@ -1,9 +1,11 @@
 Author: Josh Daniel P. Arbiol
-Vilnius University, Faculty of Mathematics and Informatics - Semester Project (Erasmus exchange), 2026
 Supervisor: Eduardas Kutka
+Vilnius University, Faculty of Mathematics and Informatics - Semester Project (Erasmus exchange), 2026
 
 Title: Analysis and Automated Detection of SQL Injection Vulnerabilities:
        Signature-Based Detection versus Input Validation
+
+Git repository: https://github.com/Joix09/SQLi-dector-project.git
 
 Content of the electronic version:
   doc/  - the paper (PDF and original format), figures, lab notebook, ethics statement
@@ -12,4 +14,3 @@ Content of the electronic version:
           builds), database scripts, Docker Compose configuration, tools and scripts.
           Build and run instructions: see README.md ("Quick start").
 
-(Draft - update before the final upload.)

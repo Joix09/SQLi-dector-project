@@ -1,4 +1,4 @@
-# 2026-12-10 – Phase 4: signature-based detector
+# Phase 4: signature-based detector
 
 ## Goal
 Signature-based detector with rules grounded in the attack taxonomy, log and block modes,
@@ -39,5 +39,3 @@ versioned rule set and unit tests.
 - Labels (X-Lab-Label) are never inspected by the detector.
 - Phase 5: run sqlmap with --random-agent so that CRS cannot detect the tool name instead of the payload.
 
-## Next steps
-- Phase 5: traffic generators (benign + sqlmap matrix), tuning set vs test set.

@@ -1,6 +1,5 @@
 # Lab component versions
 
-Recorded: 2026-12-10T02:48:00Z on MINGW64_NT-10.0-26300 3.6.7-fb42d713.x86_64 x86_64
 
 | Component | Version |
 |---|---|
@@ -15,4 +14,4 @@ Recorded: 2026-12-10T02:48:00Z on MINGW64_NT-10.0-26300 3.6.7-fb42d713.x86_64 x8
 | OWASP CRS | OWASP_CRS/4.31.0 |
 | ModSecurity/CRS image | owasp/modsecurity-crs@sha256:864fd79eca388edd6ef110680772defd73c8a256c2f8c27ccfad8f29c0905bed |
 | CRS paranoia level / engine | 1 / DetectionOnly |
-| Lab git commit | 50009d4 |
+| Lab git commit | 0b023a3 |

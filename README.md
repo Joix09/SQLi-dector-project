@@ -87,35 +87,151 @@ mode (HTTP 403). The decision and the matching rule IDs are written to the reque
 
 `GET /health` shows the running configuration, e.g. `{"build":"vulnerable","detector":"log","rules":"v1"}`.
 
-## Quick start
+## Running the experiment
 
-Requirements: Docker Desktop (or Docker Engine) with Compose v2. Internet access is needed only once,
-to pull and build the images.
+End-to-end procedure to reproduce the measurement from a fresh clone. The full design (test matrix,
+labelling, fairness notes) is in [`doc/experiment-plan.md`](doc/experiment-plan.md).
+
+### 1. Requirements
+
+* **Docker Desktop** (or Docker **Engine**) with **Compose v2** (the `docker compose` subcommand, not
+  the old `docker-compose`).
+* **Internet access only once**, to pull the base images and build the app and tools images. The lab
+  network itself is `internal` (no internet, no published ports) once everything is built.
+* **A few GB of free RAM**: the stack runs five Spring Boot containers plus PostgreSQL and the
+  ModSecurity/CRS WAF at the same time.
+* **On Windows, run every script from Git Bash or WSL.** The scripts are bash and set
+  `MSYS_NO_PATHCONV=1` so Git Bash does not rewrite container paths.
+
+### 2. One-time setup
 
 ```bash
 cd src
-./scripts/prepare.sh            # creates .env and the log folders
-docker compose build            # builds the app (runs the unit tests) and the tools image
-docker compose up -d            # starts db, app-vulnerable, app-secure, waf, tools
-./scripts/smoke-test.sh         # checks every target; expect "all checks passed"
-./scripts/detector-check.sh     # checks the detector on C1 and C4; expect "all checks passed"
-./scripts/record-versions.sh    # writes doc/lab-notebook/versions.md
+./scripts/prepare.sh            # creates .env (from .env.example) and the logs/ + results/ folders
+docker compose build            # builds the app image (runs the 31 unit tests) and the tools image
+docker compose up -d            # db, app-vulnerable, app-vulnerable-detector, waf,
+                                #   app-secure, app-secure-detector, tools
+./scripts/record-versions.sh    # writes doc/lab-notebook/versions.md (exact image + tool versions)
 ```
 
-On Windows, run the scripts from Git Bash or WSL.
+**Pin the WAF image for reproducibility.** The first pull of `owasp/modsecurity-crs:nginx-alpine`
+gives whatever tag is current. `record-versions.sh` resolves and prints the exact digest it used, in
+the **ModSecurity/CRS image** row of its output (and of `doc/lab-notebook/versions.md`), e.g.
+`owasp/modsecurity-crs@sha256:…`. Copy that into `src/.env` as
+`CRS_IMAGE=owasp/modsecurity-crs@sha256:…` and re-up the WAF (`docker compose up -d waf`) so every
+later run uses the same build.
 
-Useful commands:
+### 3. Verify the lab before measuring
 
 ```bash
-docker compose ps                               # status
-docker compose logs -f app-vulnerable           # app logs
-./scripts/reset-db.sh                           # reset both databases to the seed data
-docker compose exec tools sqlmap --version      # tools run inside the isolated network
-docker compose down                             # stop (databases are discarded)
+./scripts/smoke-test.sh         # every target behaves as expected; expect "all checks passed"
+./scripts/detector-check.sh     # detector fires the right rules on C1 and C4; expect "all checks passed"
 ```
 
-Switching the WAF to blocking mode or paranoia level 2: edit `MODSEC_RULE_ENGINE=On` or
-`CRS_PARANOIA=2` in `src/.env`, then `docker compose up -d waf`.
+If either script does not end with `RESULT: all checks passed`, fix the lab before collecting any
+numbers: the comparison is only meaningful once the vulnerable builds are actually exploitable and the
+detector matches as designed.
+
+### 4. The five configurations
+
+Each configuration is one lab service. Every request is labelled with its `config=`, so builds that
+share a database and a log file (C0 and C2) stay unambiguous (paper, Table 6).
+
+| Config | Service | What it is | Detection source | Request log |
+|---|---|---|---|---|
+| **C0** | `app-vulnerable` | vulnerable, no protection (baseline) | – (shows the attacks work) | `logs/app/requests-vulnerable.csv` |
+| **C1** | `app-vulnerable-detector` | vulnerable + signature detector | app log: `detector_decision`, `detector_rules` | `logs/app/requests-vulnerable-detector.csv` |
+| **C2** | `waf` | vulnerable + ModSecurity/CRS (reverse proxy to `app-vulnerable`) | WAF audit log → `results/waf_all.csv` | `logs/app/requests-vulnerable.csv` (shared with C0) |
+| **C3** | `app-secure` | secure: parameterized queries + allow-list validation | – (prevention) | `logs/app/requests-secure.csv` |
+| **C4** | `app-secure-detector` | secure + signature detector (defence in depth) | app log: `detector_decision`, `detector_rules` | `logs/app/requests-secure-detector.csv` |
+
+The WAF writes its JSON audit log to `logs/waf/audit.log`; PostgreSQL logs every statement to
+`logs/db/postgresql.csv`, used to confirm whether an injected query actually reached the database.
+
+### 5. Running the experiment, quick to full
+
+```bash
+./scripts/run-experiment.sh 1 "base"              # sanity check: Category A, 1 repeat
+./scripts/run-experiment.sh 1 "base tuning"       # tuning set, to build detector rules-v2
+./scripts/run-experiment.sh                       # full default: 3 repeats, "base test", C0–C4
+```
+
+`run-experiment.sh` takes three positional arguments, all optional:
+
+| Position | Argument | Default | Meaning |
+|---|---|---|---|
+| 1 | `REPEATS` | `3` | how many times the whole matrix is repeated (gives the latency variance) |
+| 2 | `SETS` | `"base test"` | which traffic sets: `base` = Category A (no tamper); `tuning` / `test` = Category B evasion, with **different** tamper scripts each |
+| 3 | `CONFIGS` | `"C0 C1 C2 C3 C4"` | which configurations to run |
+
+Before each run the script resets both databases to the seed data, sends labelled benign traffic,
+then the sqlmap matrix (one run per technique B/E/U/S/T/Q). `base` is 4 endpoints × 6 techniques =
+**24 runs**; `test` is product + search × 6 techniques × 3 test tampers = **36 runs**. So the full
+default is `(24 + 36) × 5 configs × 3 repeats ≈ 900 sqlmap runs` — at the 180 s per-run timeout, an
+**overnight job**. Evasion is limited to two endpoints by default to keep the runtime sane; append
+`--evasion-endpoints all` (passed through to `attack_traffic.py`) for the complete evasion matrix.
+
+**Detector / WAF modes.** Detection is measured in *log* mode: the attacker sees no difference, so the
+tool behaves identically with and without the defence. For the blocking / attack-success runs, switch
+the defences on and re-up the affected services:
+
+```bash
+# detector blocking (C1, C4): in src/.env set DETECTOR_MODE=block, then
+docker compose up -d app-vulnerable-detector app-secure-detector
+
+# WAF blocking (C2): in src/.env set MODSEC_RULE_ENGINE=On, then
+docker compose up -d waf
+```
+
+Set them back (`DETECTOR_MODE=log`, `MODSEC_RULE_ENGINE=DetectionOnly`) and re-up the same services
+for the detection runs. The CRS paranoia level is `CRS_PARANOIA` in the same file (default `1`).
+
+### 6. Where the data lands
+
+At the end of a run, `collect_results.py` consolidates the raw logs into three labelled CSVs — the
+input to Phase 6:
+
+| File | One row per | Committed? |
+|---|---|---|
+| `results/runs.csv` | sqlmap run (config × endpoint × technique × tamper × repeat, with `injectable`) | yes |
+| `results/requests_all.csv` | HTTP request, with the detector decision and the label split into `lbl_*` columns | yes |
+| `results/waf_all.csv` | ModSecurity/CRS audit entry, with the label and which rules matched | yes |
+| `results/raw/…` | raw sqlmap output per run | no — git-ignored, regenerable |
+| `logs/…` | raw app / WAF / DB logs | no — git-ignored, regenerable |
+
+Phase 6 computes the confusion matrices and metrics from the three committed CSVs. To rebuild them
+from logs that already exist (without re-sending traffic), run `./scripts/collect-results.sh`.
+
+### 7. Reproduce from scratch (quick reference)
+
+```bash
+git clone https://github.com/Joix09/SQLi-dector-project.git && cd SQLi-dector-project/src
+./scripts/prepare.sh                  # .env + logs/ and results/ folders
+docker compose build                  # app (+ unit tests) and tools images
+docker compose up -d                  # bring up the whole lab
+./scripts/record-versions.sh          # record versions; pin CRS_IMAGE in .env, then: docker compose up -d waf
+./scripts/smoke-test.sh               # expect "all checks passed"
+./scripts/detector-check.sh           # expect "all checks passed"
+./scripts/run-experiment.sh 1 "base"  # sanity check first
+./scripts/run-experiment.sh           # full run (overnight) -> results/*.csv
+```
+
+Housekeeping while iterating:
+
+```bash
+docker compose ps                               # service status
+docker compose logs -f app-vulnerable           # follow a service's logs
+./scripts/reset-db.sh                           # reset both databases to the seed data
+docker compose exec tools sqlmap --version      # tools only ever run inside the isolated network
+docker compose down                             # stop (the tmpfs databases are discarded)
+```
+
+
+### 8. Safety
+
+The vulnerable build and every attack stay on the `internal` Docker network with no published ports;
+the tools container only ever targets the lab's own containers (enforced by
+`lab_lib.assert_lab_target`). See [`doc/ethics.md`](doc/ethics.md).
 
 ## Manual testing with a browser or Burp Suite (optional)
 
@@ -144,6 +260,65 @@ above), open Burp's built-in browser and browse to one of the URLs. Useful for:
 Switch back to the normal compose file (`docker compose up -d`) before measured runs, because the
 debug network gives the containers outbound access.
 
+
+## Summary of ommands ran for each phases
+
+One-time setup 
+```bash
+cd src
+./scripts/prepare.sh          # creates .env and the log folders
+docker compose build          # builds the app (runs the unit tests) and the tools image
+docker compose up -d          # starts all containers
+./scripts/record-versions.sh  # writes doc/lab-notebook/versions.md
+```
+Phase 3 (verify the lab)
+
+```bash
+./scripts/smoke-test.sh       # expect "RESULT: all checks passed"
+./scripts/reset-db.sh         # reset both databases to the seed data (use between runs)
+```
+Phase 4 (verify the detector)
+
+```bash
+./scripts/detector-check.sh   # expect "all checks passed" (log mode)
+
+# block mode: edit src/.env -> DETECTOR_MODE=block, then
+docker compose up -d app-vulnerable-detector app-secure-detector
+./scripts/detector-check.sh   # malicious cases now return 403
+# switch back: set DETECTOR_MODE=log in .env, then re-run the up -d line above
+```
+Phase 5 (run the experiment)
+
+```bash
+./scripts/run-experiment.sh 1 "base"          # quick sanity check: 1 repeat, Category A only
+./scripts/run-experiment.sh                    # full default: 3 repeats, "base test", C0-C4 (~overnight)
+
+# the three arguments are: REPEATS, SETS, CONFIGS
+./scripts/run-experiment.sh 1 "base tuning"   # when tuning the detector for rules-v2
+./scripts/run-experiment.sh 3 "base tuning test" "C0 C1 C2 C3 C4"   # everything
+
+./scripts/collect-results.sh                   # re-merge logs into results/ CSVs (if needed)
+```
+Check the Phase 5 output
+
+```bash
+docker compose exec -T tools sh -c 'wc -l /lab/results/runs.csv'
+# in results/runs.csv: C0, C1, C2 should have many injectable=yes; C3, C4 almost none
+```
+View the web app in a browser / Burp (optional)
+
+```bash
+docker compose -f docker-compose.yml -f compose.debug.yml up -d
+# 8081 vulnerable, 8082 secure, 8083 WAF, 8084 vulnerable+detector, 8085 secure+detector
+docker compose up -d           # switch back to the isolated setup before any measured run
+```
+Stop the lab
+
+```bash
+docker compose down            # stops everything (databases are discarded)
+```
+
+
 ## Repository layout (mirrors the VU submission archive)
 
 ```
@@ -154,13 +329,8 @@ src/
   docker-compose.yml, compose.debug.yml, .env.example
   target-app/    Spring Boot shop (vulnerable + secure builds), Dockerfile, unit tests
   db/            schema, seed data, init script
-  tools/         tools image (sqlmap), smoke test, detector check; later traffic generators
-  scripts/       prepare, reset-db, smoke-test, detector-check, record-versions
+  tools/         sqlmap image, smoke test, detector check, traffic generators + collector
+  scripts/       prepare, reset-db, smoke-test, detector-check, run-experiment, collect-results, record-versions
+  results/       labelled experiment output (CSV)
 ```
 
-## Project phases
-
-- [x] Phase 3 – lab
-- [x] Phase 4 – signature-based detector (servlet filter, rule set v1, unit tests)
-- [ ] Phase 5 – traffic generation and experiment runs
-- [ ] Phase 6 – analysis
